@@ -39,6 +39,15 @@ body {
   cursor: crosshair !important;
 }
 
+.leaflet-container.sketch-space-pan,
+.leaflet-container.sketch-space-pan .leaflet-interactive {
+  cursor: grab !important;
+}
+.leaflet-container.sketch-space-pan.leaflet-dragging,
+.leaflet-container.sketch-space-pan.leaflet-dragging .leaflet-interactive {
+  cursor: grabbing !important;
+}
+
 .sketch-toast {
   animation: sketch-toast-in 0.18s ease-out;
 }

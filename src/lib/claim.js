@@ -187,3 +187,56 @@ export function computeClaim(parts, regionById, H = FULL_H) {
 export function indexRegions(regions) {
   return new Map(regions.map((r) => [r.id, r]));
 }
+
+function sqSegDist(p, a, b) {
+  let x = a.x;
+  let y = a.y;
+  let dx = b.x - x;
+  let dy = b.y - y;
+  if (dx !== 0 || dy !== 0) {
+    const t = ((p.x - x) * dx + (p.y - y) * dy) / (dx * dx + dy * dy);
+    if (t > 1) {
+      x = b.x;
+      y = b.y;
+    } else if (t > 0) {
+      x += dx * t;
+      y += dy * t;
+    }
+  }
+  dx = p.x - x;
+  dy = p.y - y;
+  return dx * dx + dy * dy;
+}
+
+/**
+ * Ramer-Douglas-Peucker simplification for a freehand stroke. The tolerance is
+ * in Atlas map pixels, so callers scale it by viewport zoom.
+ * @param {AtlasPoint[]} points
+ * @param {number} epsilon
+ * @returns {AtlasPoint[]}
+ */
+export function simplifyPath(points, epsilon) {
+  if (!points || points.length <= 2) return points ? points.slice() : [];
+  const sq = epsilon * epsilon;
+  const step = (pts) => {
+    if (pts.length <= 2) return pts;
+    const a = pts[0];
+    const b = pts[pts.length - 1];
+    let maxDist = -1;
+    let index = 0;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const d = sqSegDist(pts[i], a, b);
+      if (d > maxDist) {
+        maxDist = d;
+        index = i;
+      }
+    }
+    if (maxDist > sq) {
+      const left = step(pts.slice(0, index + 1));
+      const right = step(pts.slice(index));
+      return [...left.slice(0, -1), ...right];
+    }
+    return [a, b];
+  };
+  return step(points);
+}

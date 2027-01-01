@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { findRegionAt, polygonToRuns, computeClaim, indexRegions } from "./claim.js";
+import { findRegionAt, polygonToRuns, computeClaim, indexRegions, simplifyPath } from "./claim.js";
 
 const H = 10;
 const W = 200;
@@ -87,5 +87,16 @@ describe("claim geometry", () => {
         H
       ).areaPx
     ).toBe(8);
+  });
+
+  it("simplifies a freehand stroke without moving its endpoints", () => {
+    const pts = [];
+    for (let i = 0; i <= 20; i++) pts.push({ x: 0, y: i * 10 });
+    pts.splice(10, 0, { x: 0.2, y: 102 });
+    const out = simplifyPath(pts, 2);
+    expect(out.length).toBe(2);
+    expect(out[0]).toEqual({ x: 0, y: 0 });
+    expect(out[1]).toEqual({ x: 0, y: 200 });
+    expect(simplifyPath([], 2)).toEqual([]);
   });
 });

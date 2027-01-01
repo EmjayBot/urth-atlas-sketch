@@ -4,15 +4,16 @@
   import { asset } from "../paths.js";
   import { FULL_W, FULL_H, TILE_PX, TILES_V } from "../scale.js";
   import { clampX, clampY } from "../geo.js";
+  import { simplifyPath } from "../claim.js";
   import Icon from "./Icon.svelte";
 
   let {
     claim = null,
-    draft = [],
     color = "#c026d3",
+    mode = "fill",
     loading = false,
     onMapClick = () => {},
-    onDblClick = () => {},
+    onShape = () => {},
     onCursor = () => {},
   } = $props();
 
@@ -21,9 +22,15 @@
     "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
   let containerRef = $state();
-  let mapRef = null;
   let overlayCanvas = $state();
-  let hoverLatLng = null;
+  let mapRef = $state.raw(null);
+  let spaceHeld = $state(false);
+
+  // Freehand stroke state is local and intentionally non-reactive: it updates
+  // on every pointermove and redraws the canvas directly.
+  let stroke = [];
+  let activePointerId = null;
+  let lastScreen = null;
 
   function tileUrlFor(W, H) {
     return (coords) => {
@@ -85,13 +92,15 @@
       ctx.restore();
     }
 
-    // Draft polygon: vertices + dashed rubber band to the cursor.
-    if (draft.length) {
-      const pts = draft.map((p) => ({
+    // In-progress freehand stroke.
+    if (stroke.length) {
+      let pts = stroke.map((p) => ({
         x: origin.x + p.x * scale,
         y: origin.y + (FULL_H - p.y) * scale,
       }));
-      const hover = hoverLatLng ? map.latLngToContainerPoint(hoverLatLng) : null;
+      if (pts.length === 1) {
+        pts = [pts[0], { x: pts[0].x + 0.01, y: pts[0].y + 0.01 }];
+      }
 
       ctx.save();
       ctx.beginPath();
@@ -110,28 +119,142 @@
       ctx.beginPath();
       ctx.moveTo(pts[0].x, pts[0].y);
       for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-      if (hover) ctx.lineTo(hover.x, hover.y);
       ctx.strokeStyle = "#111827";
       ctx.lineWidth = 3.5;
-      ctx.setLineDash([]);
       ctx.stroke();
       ctx.strokeStyle = color;
       ctx.lineWidth = 2;
-      ctx.setLineDash(hover ? [6, 5] : []);
       ctx.stroke();
-      ctx.setLineDash([]);
 
-      for (const p of pts) {
+      if (pts.length >= 3) {
         ctx.beginPath();
-        ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = color;
-        ctx.fill();
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = "#ffffff";
+        ctx.moveTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+        ctx.lineTo(pts[0].x, pts[0].y);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 5]);
         ctx.stroke();
+        ctx.setLineDash([]);
       }
+
+      ctx.beginPath();
+      ctx.arc(pts[0].x, pts[0].y, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
       ctx.restore();
     }
+  }
+
+  function eventLatLng(e) {
+    const map = mapRef;
+    if (!map) return null;
+    const latlng = map.mouseEventToLatLng(e);
+    return {
+      x: clampX(latlng.lng, FULL_W),
+      y: clampY(latlng.lat, FULL_H),
+      insideX: latlng.lng >= 0 && latlng.lng <= FULL_W,
+      insideY: latlng.lat >= 0 && latlng.lat <= FULL_H,
+    };
+  }
+
+  function removeStrokeListeners() {
+    window.removeEventListener("pointermove", onStrokeMove);
+    window.removeEventListener("pointerup", onStrokeEnd);
+    window.removeEventListener("pointercancel", onStrokeCancel);
+  }
+
+  function cancelStroke() {
+    removeStrokeListeners();
+    activePointerId = null;
+    lastScreen = null;
+    stroke = [];
+    redraw();
+  }
+
+  function onStrokeMove(e) {
+    if (e.pointerId !== activePointerId || !lastScreen) return;
+    const dx = e.clientX - lastScreen.x;
+    const dy = e.clientY - lastScreen.y;
+    if (dx * dx + dy * dy < 6.25) return; // 2.5 screen pixels
+    const pt = eventLatLng(e);
+    if (!pt) return;
+    stroke.push({ x: pt.x, y: pt.y });
+    lastScreen = { x: e.clientX, y: e.clientY };
+    redraw();
+  }
+
+  function onStrokeEnd(e) {
+    if (e.pointerId !== activePointerId) return;
+    removeStrokeListeners();
+    const pt = eventLatLng(e);
+    if (pt) {
+      const last = stroke[stroke.length - 1];
+      if (!last || last.x !== pt.x || last.y !== pt.y) {
+        stroke.push({ x: pt.x, y: pt.y });
+      }
+    }
+    const finished = stroke;
+    stroke = [];
+    activePointerId = null;
+    lastScreen = null;
+    redraw();
+
+    if (finished.length >= 3 && mapRef) {
+      const epsilon = Math.max(0.35, 1.25 / Math.pow(2, mapRef.getZoom()));
+      const simplified = simplifyPath(finished, epsilon);
+      if (simplified.length >= 3) onShape(simplified);
+    }
+  }
+
+  function onStrokeCancel(e) {
+    if (activePointerId !== null && e.pointerId !== activePointerId) return;
+    cancelStroke();
+  }
+
+  function onPointerDown(e) {
+    if (mode !== "draw" || spaceHeld || e.button !== 0) return;
+    if (activePointerId !== null) {
+      cancelStroke();
+      return;
+    }
+    const pt = eventLatLng(e);
+    if (!pt || !pt.insideX || !pt.insideY) return;
+    e.preventDefault();
+    try {
+      containerRef.setPointerCapture(e.pointerId);
+    } catch {
+      /* pointer capture is best-effort */
+    }
+    activePointerId = e.pointerId;
+    lastScreen = { x: e.clientX, y: e.clientY };
+    stroke = [{ x: pt.x, y: pt.y }];
+    window.addEventListener("pointermove", onStrokeMove);
+    window.addEventListener("pointerup", onStrokeEnd);
+    window.addEventListener("pointercancel", onStrokeCancel);
+    redraw();
+  }
+
+  function isTypingTarget(t) {
+    return (
+      t &&
+      (t.tagName === "INPUT" ||
+        t.tagName === "TEXTAREA" ||
+        t.tagName === "SELECT" ||
+        t.isContentEditable)
+    );
+  }
+
+  function onKeyDown(e) {
+    if (e.code !== "Space" || e.repeat || isTypingTarget(e.target)) return;
+    e.preventDefault();
+    spaceHeld = true;
+  }
+
+  function onKeyUp(e) {
+    if (e.code === "Space") spaceHeld = false;
   }
 
   onMount(() => {
@@ -145,6 +268,7 @@
       doubleClickZoom: false,
       attributionControl: false,
       zoomControl: false,
+      boxZoom: false,
       inertia: false,
       zoomAnimation: false,
       fadeAnimation: false,
@@ -174,14 +298,12 @@
     tiles.getTileUrl = tileUrlFor(FULL_W, FULL_H);
     tiles.addTo(map);
 
-    map.getContainer().classList.add("sketch-crosshair");
     map.fitBounds(WORLD_BOUNDS, { animate: false, padding: [10, 10] });
 
     const onMove = () => redraw();
     map.on("move zoom zoomend moveend resize viewreset", onMove);
 
     map.on("mousemove", (e) => {
-      hoverLatLng = e.latlng;
       const xr = e.latlng.lng;
       const yr = e.latlng.lat;
       const inside = xr >= 0 && xr <= FULL_W && yr >= 0 && yr <= FULL_H;
@@ -193,16 +315,14 @@
             }
           : null
       );
-      if (draft.length) redraw();
     });
 
     map.on("mouseout", () => {
-      hoverLatLng = null;
       onCursor(null);
-      if (draft.length) redraw();
     });
 
     map.on("click", (e) => {
+      if (mode !== "fill") return;
       const xr = e.latlng.lng;
       const yr = e.latlng.lat;
       if (xr < 0 || xr > FULL_W || yr < 0 || yr > FULL_H) return;
@@ -213,24 +333,42 @@
       onMapClick({ x, y, col, row });
     });
 
-    map.on("dblclick", () => {
-      onDblClick();
-    });
+    containerRef.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
 
     redraw();
 
     return () => {
+      removeStrokeListeners();
       map.off("move zoom zoomend moveend resize viewreset", onMove);
+      containerRef?.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
       map.remove();
       mapRef = null;
+      stroke = [];
+      activePointerId = null;
     };
   });
 
   $effect(() => {
     claim;
-    draft;
     color;
     redraw();
+  });
+
+  $effect(() => {
+    const map = mapRef;
+    const drawMode = mode === "draw";
+    const panWithSpace = spaceHeld;
+    if (!map) return;
+    if (drawMode && !panWithSpace) map.dragging.disable();
+    else map.dragging.enable();
+    if (!drawMode && activePointerId !== null) cancelStroke();
+    const el = map.getContainer();
+    el.classList.toggle("sketch-crosshair", !panWithSpace);
+    el.classList.toggle("sketch-space-pan", panWithSpace);
   });
 
   export function zoomIn() {

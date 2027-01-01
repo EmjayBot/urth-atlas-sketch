@@ -34,7 +34,6 @@
 
   let mode = $state("fill"); // "fill" | "draw"
   let parts = $state([]); // {type:"region", id} | {type:"polygon", points}
-  let draft = $state([]); // polygon points being drawn
   let color = $state(COLORS[0].hex);
   let label = $state("Urth map claim sketch");
   let regionsData = $state(null);
@@ -97,61 +96,43 @@
   function setMode(next) {
     if (next === mode) return;
     mode = next;
-    if (next !== "draw") draft = [];
   }
 
-  function handleMapClick({ x, y, col, row }) {
-    if (mode === "fill") {
-      if (!regionsData) {
-        showToast("Regions are still loading");
-        return;
-      }
-      const region = findRegionAt(regions, col, row);
-      if (!region) {
-        showToast("Click inside a coloured land region");
-        return;
-      }
-      const existing = parts.findIndex(
-        (p) => p.type === "region" && p.id === region.id
-      );
-      if (existing >= 0) {
-        parts = parts.filter((_, i) => i !== existing);
-        showToast("Region removed");
-      } else {
-        parts = [...parts, { type: "region", id: region.id }];
-        showToast(`Region added · ${formatAreaValue(region.areaPx * KM2_PER_PX2)} km²`);
-      }
+  function handleMapClick({ col, row }) {
+    if (mode !== "fill") return;
+    if (!regionsData) {
+      showToast("Regions are still loading");
+      return;
+    }
+    const region = findRegionAt(regions, col, row);
+    if (!region) {
+      showToast("Click inside a coloured land region");
+      return;
+    }
+    const existing = parts.findIndex(
+      (p) => p.type === "region" && p.id === region.id
+    );
+    if (existing >= 0) {
+      parts = parts.filter((_, i) => i !== existing);
+      showToast("Region removed");
     } else {
-      draft = [...draft, { x, y }];
+      parts = [...parts, { type: "region", id: region.id }];
+      showToast(`Region added · ${formatAreaValue(region.areaPx * KM2_PER_PX2)} km²`);
     }
   }
 
-  function handleDblClick() {
-    if (mode !== "draw") return;
-    finishDraft(true);
-  }
-
-  function finishDraft(dropLast = false) {
-    if (mode !== "draw") return;
-    const pts = dropLast ? draft.slice(0, -1) : draft;
-    if (pts.length >= 3) {
-      parts = [...parts, { type: "polygon", points: pts }];
-      draft = [];
-      showToast("Polygon added");
-    } else {
-      draft = pts;
-      if (dropLast) showToast("Add at least 3 points to finish");
-    }
+  function handleShape(points) {
+    if (!points || points.length < 3) return;
+    parts = [...parts, { type: "polygon", points }];
+    showToast("Shape added");
   }
 
   function undo() {
-    if (draft.length) draft = draft.slice(0, -1);
-    else if (parts.length) parts = parts.slice(0, -1);
+    if (parts.length) parts = parts.slice(0, -1);
   }
 
   function clearAll() {
     parts = [];
-    draft = [];
     showToast("Cleared sketch");
   }
 
@@ -229,11 +210,6 @@
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         undo();
-      } else if (e.key === "Enter") {
-        if (mode === "draw" && draft.length >= 3) finishDraft(false);
-      } else if (e.key === "Escape") {
-        if (draft.length) draft = draft.slice(0, -1);
-        else if (parts.length) parts = parts.slice(0, -1);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -317,7 +293,7 @@
                   : "bg-white text-zinc-700 border-zinc-200 hover:border-zinc-300"
               }`}
             >
-              <Icon name="polygon" width={15} height={15} /> Draw polygon
+              <Icon name="polygon" width={15} height={15} /> Draw freehand
             </button>
           </div>
           <p class="mt-2 text-[11px] leading-4 text-[#6b7280]">
@@ -325,20 +301,10 @@
               Click inside a coloured political region to add it. Click it again to
               remove it. Add islands with more clicks.
             {:else}
-              Click to add points. Press Enter or double-click to finish. Esc removes
-              the last point.
+              Drag on the map to draw a shape; release to finish it. Hold Space and
+              drag to pan the map while this tool is active.
             {/if}
           </p>
-          {#if mode === "draw" && draft.length > 0}
-            <button
-              type="button"
-              onclick={() => finishDraft(false)}
-              disabled={draft.length < 3}
-              class="mt-2 w-full h-8 rounded-md bg-[#1a6f34] text-white text-[12px] font-semibold hover:bg-[#145729] disabled:opacity-40 transition-colors"
-            >
-              Finish polygon ({draft.length} {draft.length === 1 ? "point" : "points"})
-            </button>
-          {/if}
         </section>
 
         <section>
@@ -371,12 +337,12 @@
             {:else}
               <div class="text-[15px] font-semibold text-zinc-500">Nothing selected</div>
               <div class="mt-1 text-[11px] leading-4 text-[#6b7280]">
-                Fill a region or finish a polygon to see its area and coordinates.
+                Fill a region or draw a shape to see its area and coordinates.
               </div>
             {/if}
             <div class="mt-2 text-[11px] text-[#6b7280]">
               {regionCount} {regionCount === 1 ? "region" : "regions"} · {polygonCount}
-              {polygonCount === 1 ? "polygon" : "polygons"}
+              {polygonCount === 1 ? "drawn shape" : "drawn shapes"}
             </div>
             <div class="mt-0.5 text-[10px] font-mono text-zinc-400">
               Map rev {mapRevision || "…"} · {FULL_W}×{FULL_H}
@@ -386,7 +352,7 @@
             <button
               type="button"
               onclick={undo}
-              disabled={!draft.length && !parts.length}
+              disabled={!parts.length}
               class="flex-1 h-8 rounded-md bg-white border border-zinc-200 text-zinc-700 text-[12px] font-semibold flex items-center justify-center gap-1.5 hover:bg-zinc-50 disabled:opacity-40 transition-colors"
             >
               <Icon name="undo" width={14} height={14} /> Undo
@@ -394,7 +360,7 @@
             <button
               type="button"
               onclick={clearAll}
-              disabled={!draft.length && !parts.length}
+              disabled={!parts.length}
               class="flex-1 h-8 rounded-md bg-white border border-zinc-200 text-zinc-700 text-[12px] font-semibold flex items-center justify-center gap-1.5 hover:bg-zinc-50 disabled:opacity-40 transition-colors"
             >
               <Icon name="trash" width={14} height={14} /> Clear
@@ -486,11 +452,11 @@
     <main class="flex-1 relative min-h-[280px] bg-[#7499b4] overflow-hidden">
       <SketchMap
         claim={hasClaim ? claim : null}
-        {draft}
         {color}
+        {mode}
         loading={regionsLoading}
         onMapClick={handleMapClick}
-        onDblClick={handleDblClick}
+        onShape={handleShape}
         onCursor={(c) => (cursor = c)}
       />
 
@@ -520,7 +486,7 @@
     <div class="mx-auto hidden md:block text-zinc-500">
       {mode === "fill"
         ? "Fill region: click political regions to add or remove them"
-        : "Draw polygon: click points, Enter or double-click to finish, Esc removes a point"}
+        : "Draw freehand: drag to draw a shape · hold Space and drag to pan"}
     </div>
     <div class="hidden sm:block text-zinc-500 shrink-0">
       Unofficial sketch · claims are handled on the TEP forum

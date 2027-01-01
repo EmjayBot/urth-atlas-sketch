@@ -11,7 +11,7 @@ A small, standalone browser tool for sketching a map claim on the Urth political
 ## What it does
 
 - **Fill region** — click a coloured political region to add it; click again to remove it. Add islands or detached parts with more clicks.
-- **Draw polygon** — click vertices, then press Enter, double-click, or use **Finish polygon**. Esc removes the last point; Ctrl/Cmd+Z undoes.
+- **Draw freehand** — drag on the map to sketch a shape; releasing closes and adds it. Hold Space and drag to pan the map while this tool is active. Ctrl/Cmd+Z or Undo removes the last part.
 - Live flat-map area in km², mi², and px².
 - Bounds, centroid, latitude/longitude, and the political map revision.
 - Choose an image label and a highlight colour (magenta, cyan, orange, charcoal).
@@ -67,12 +67,13 @@ npm run dev
 
 The political map (`static/blank-political.png`) is a flat-colour raster: ocean, black border lines, and six land-fill colours plus white/unclaimed land. `scripts/build-regions.mjs` finds connected components of each fill colour (4-connectivity) and stores each component as row runs in `static/claim-regions.json` alongside its exact pixel area and bounding box.
 
-At runtime, `SketchMap.svelte` converts clicks to image pixels and looks up the region. Selected regions and drawn polygons are unioned row-by-row into one run mask for display, area, preview, and export.
+- Selected regions and freehand shapes are unioned row-by-row into one run mask for display, area, preview, and export.
+- Freehand strokes are collected at screen resolution and simplified with a ~1.25 screen-pixel tolerance before rasterization; the exported mask and area always come from the same rasterized union.
 
 ### Limitations
 
 - A click selects one connected land component. Islands, exclaves, and detached pieces must be added with additional clicks.
-- White land (unclaimed) can form very large connected regions; use Draw polygon for a partial parcel.
+- White land (unclaimed) can form very large connected regions; use Draw freehand for a partial parcel.
 - Fill stops at black border pixels. A gap in a border line would merge same-colour neighbours.
 - No drafts are saved between page reloads.
 - On phones/low-memory devices the mask export falls back to a cropped mask with an origin offset instead of the full 11232×7525 canvas.
