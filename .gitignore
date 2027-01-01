@@ -1,0 +1,9 @@
+node_modules/
+.svelte-kit/
+build/
+*.log
+.DS_Store
+.vscode/
+.idea/
+# Tile pyramids are generated from static/blank-political.png.
+static/tiles/

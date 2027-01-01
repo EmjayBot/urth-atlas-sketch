@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", monospace;
+}
+
+.urth-logo {
+  font-family: "Bell MT", "Bell MT Bold", Georgia, "Times New Roman", serif;
+  font-weight: 700;
+  color: #6ea7a1;
+  font-size: 22px;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  user-select: none;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  font-family: var(--font-sans);
+  margin: 0;
+  overscroll-behavior: none;
+  background: #e5e3df;
+}
+
+.leaflet-container {
+  background: #7499b4;
+  font-family: var(--font-sans);
+  outline: none;
+}
+
+.leaflet-container.sketch-crosshair,
+.leaflet-container.sketch-crosshair .leaflet-interactive {
+  cursor: crosshair !important;
+}
+
+.sketch-toast {
+  animation: sketch-toast-in 0.18s ease-out;
+}
+
+@keyframes sketch-toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
