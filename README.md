@@ -4,6 +4,7 @@ A small, standalone browser tool for sketching a map claim on the Urth political
 
 **Unofficial test prototype.** Claims are not submitted, approved, or stored here. Claims are handled through the TEP forum process; this tool only removes the image-editing barrier for people who do not have GIMP or similar software.
 
+- Live test instance: [emjaybot.github.io/urth-atlas-sketch](https://emjaybot.github.io/urth-atlas-sketch/)
 - Main map: [atlas.urthmaps.com](https://atlas.urthmaps.com)
 - TEP forum: [forum.theeastpacific.com](https://forum.theeastpacific.com/)
 
